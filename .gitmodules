@@ -1,0 +1,3 @@
+[submodule "Hlearning"]
+	path = Hlearning
+	url = https://github.com/jarek-pawlowski/Hlearning.git
