@@ -13,31 +13,18 @@ Użycie:
 import torch
 import torch.nn as nn
 
-# Zakresy losowania theta jak w generate_qd_galleries.draw_parameters (meV).
-GEOMETRIES = {  # (krawędzie z t i U, przekątne tylko z U)
-    2: ([(0, 1)], []),
-    3: ([(0, 1), (1, 2), (0, 2)], []),
-    4: ([(0, 1), (0, 2), (1, 3), (2, 3)], [(0, 3), (1, 2)]),
-}
+import qd_common
 
 
-def param_ranges(N):
-    """Zwraca (lo, hi, names) w kolejności theta z generatora: delta, t, U."""
-    edges, diagonals = GEOMETRIES[N]
-    d = [(-.12, .12)] * N if N == 2 else [(-.10, .10)] * N
-    if N == 3:
-        d[2] = (-.12, .12)
-    t = [(.025, .095) if N == 2 else (.03, .08)] * len(edges)
-    u = [(.16, .36) if N == 2 else (.18, .32)] * len(edges) + [(.10, .17)] * len(diagonals)
-    names = ([f'delta{i+1}' for i in range(N)]
-             + [f't{i+1}{j+1}' for i, j in edges]
-             + [f'U{i+1}{j+1}' for i, j in edges + diagonals])
-    lo, hi = torch.tensor(d + t + u, dtype=torch.float32).T
-    return lo, hi, names
+def param_ranges(N, scale=1.0):
+    """(lo, hi, names) jako tensory; zakresy z qd_common (te same co w generatorze)."""
+    lo, hi = qd_common.param_ranges(N, scale)
+    f32 = dict(dtype=torch.float32)
+    return torch.tensor(lo, **f32), torch.tensor(hi, **f32), qd_common.param_names(N)
 
 
 class BoundedHead(nn.Module):
-    """Sigmoid przeskalowany do [lo, hi] z 10% marginesem (jak scale/offset w Hlearning)."""
+    """Sigmoid przeskalowany do [lo, hi] z marginesem (jak scale/offset w Hlearning, tam 10%)."""
 
     def __init__(self, in_features, lo, hi, margin=0.1):
         super().__init__()
@@ -53,7 +40,7 @@ class BoundedHead(nn.Module):
 class CNNEncoder(nn.Module):
     """depth bloków [conv-BN-ReLU-conv-BN-ReLU-maxpool], kanały width * 2^i."""
 
-    def __init__(self, lo, hi, width=16, depth=3, in_channels=1):
+    def __init__(self, lo, hi, width=16, depth=3, in_channels=1, margin=0.1):
         super().__init__()
         layers, c_in = [], in_channels
         for i in range(depth):
@@ -63,7 +50,7 @@ class CNNEncoder(nn.Module):
                        nn.MaxPool2d(2)]
             c_in = c_out
         self.features = nn.Sequential(*layers, nn.AdaptiveAvgPool2d(1), nn.Flatten())
-        self.head = BoundedHead(c_in, lo, hi)
+        self.head = BoundedHead(c_in, lo, hi, margin)
 
     def forward(self, x):
         return self.head(self.features(x))
@@ -72,7 +59,7 @@ class CNNEncoder(nn.Module):
 class ResNetEncoder(nn.Module):
     """ResNet z torchvision (bez wag pretrained), 1 kanał wejściowy."""
 
-    def __init__(self, lo, hi, arch='resnet18', in_channels=1):
+    def __init__(self, lo, hi, arch='resnet18', in_channels=1, margin=0.1):
         super().__init__()
         import torchvision
         net = getattr(torchvision.models, arch)(weights=None)
@@ -81,7 +68,7 @@ class ResNetEncoder(nn.Module):
         n_feat = net.fc.in_features
         net.fc = nn.Identity()
         self.features = net
-        self.head = BoundedHead(n_feat, lo, hi)
+        self.head = BoundedHead(n_feat, lo, hi, margin)
 
     def forward(self, x):
         return self.head(self.features(x))
@@ -90,12 +77,12 @@ class ResNetEncoder(nn.Module):
 class ViTEncoder(nn.Module):
     """Vision Transformer z timm, trenowany od zera na mapach (1, img_size, img_size)."""
 
-    def __init__(self, lo, hi, img_size=64, patch=8, dim=192, depth=6, heads=3, in_channels=1):
+    def __init__(self, lo, hi, img_size=64, patch=8, dim=192, depth=6, heads=3, in_channels=1, margin=0.1):
         super().__init__()
         from timm.models.vision_transformer import VisionTransformer
         self.features = VisionTransformer(img_size=img_size, patch_size=patch, in_chans=in_channels,
                                           embed_dim=dim, depth=depth, num_heads=heads, num_classes=0)
-        self.head = BoundedHead(dim, lo, hi)
+        self.head = BoundedHead(dim, lo, hi, margin)
 
     def forward(self, x):
         return self.head(self.features(x))
