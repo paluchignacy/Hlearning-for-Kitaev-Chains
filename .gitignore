@@ -1,0 +1,9 @@
+__pycache__/
+data/
+runs/
+logs/
+results/
+results_summary/
+qd_galleries/
+*.pdf
+*.zip
