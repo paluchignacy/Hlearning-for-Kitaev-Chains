@@ -35,7 +35,7 @@ Z submodułu `Hlearning` kod jest importowany, nie kopiowany (`sys.path`), submo
 ## Środowisko
 
 ```
-git clone --recursive git@github.com:paluchignacy/Hlearning-for-Kitaev-Chains.git ~/pinns
+git clone --recursive git@github.com:paluchignacy/Quantum-dot-chains.git ~/pinns
 module load apps/anaconda/2024-10
 python -m venv ~/envs/pinns            # bez --system-site-packages: numpy/scipy z pip, nie z anacondy (MKL)
 source ~/envs/pinns/bin/activate
@@ -44,6 +44,18 @@ pip install timm numpy scipy matplotlib
 ```
 `slurm/env.sh` aktywuje `$PINNS_ENV` (domyślnie `~/envs/pinns`) i przechodzi do `$PINNS_DIR` (domyślnie `~/pinns`).
 Konto `-A` w plikach `.sbatch` ustawić na własny grant.
+
+### Rysy (GPU)
+
+Partycja `gpu` (Tesla V100 32 GB), dostęp przez Topolę. CentOS 7 (glibc 2.17), więc PyTorch przypięty do 2.5.1:
+```
+/apps/common/conda/2023.03/bin/python -m venv ~/envs/pinns
+source ~/envs/pinns/bin/activate
+pip install --only-binary=:all: --index-url https://download.pytorch.org/whl/cu121 torch==2.5.1 torchvision==0.20.1
+pip install --only-binary=:all: "pillow<11" timm numpy scipy matplotlib
+```
+Aktywacja w zadaniach: `slurm/env_rysy.sh`; sweep: `slurm/sweep_gpu.sbatch`.
+Krok dekodera (N=2, paczka 32 map, forward + backward): V100 0.34 s, CPU Topola 5.2 s (7 rdzeni) / 3.8 s (28 rdzeni).
 
 ## Kolejność
 
