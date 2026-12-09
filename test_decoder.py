@@ -7,6 +7,7 @@
 
   python test_decoder.py [--grid 6] [--N 2 3 4]
 """
+import torch  # noqa: F401  przed numpy (patrz README, "Uwagi")
 import argparse
 import csv
 from pathlib import Path

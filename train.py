@@ -13,10 +13,14 @@ Przykład:
   python train.py --data data/N2/dataset.npz --encoder cnn_m --alpha 0.5 --epochs 60
 Wyniki w runs/<nazwa>/: config.json, history.csv, metrics.json, loss.png, recon.png, encoder.pt, predictions.npz
 """
+import torch  # noqa: F401  przed numpy: inaczej MKL/OpenMP z anacondy psuje wielowątkowy torch (patrz README)
 import argparse
 import csv
 import json
 import os
+import platform
+import resource
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -109,7 +113,8 @@ class MixedExperiments(utils_nn.Experiments):
         test_p, test_c = self._run(self.test_loader, train=False)
         row = dict(epoch=self.epoch, train_p=self.train_p, train_c=self.train_c, test_p=test_p,
                    test_c=test_c, kBT=self.model.decoder.kBT, lr=self.optimizer.param_groups[0]['lr'],
-                   time_s=round(time.time() - self.t0, 1))
+                   time_s=round(time.time() - self.t0, 1),
+                   max_rss_MB=round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024, 1))
         self.history.append(row)
         print(' '.join(f'{k}={v:.4g}' if isinstance(v, float) else f'{k}={v}' for k, v in row.items()), flush=True)
         with open(self.outdir / 'history.csv', 'w', newline='') as f:
@@ -154,6 +159,24 @@ def plot_recon(examples, path, names=('wejście', 'rekonstrukcja')):
             ax[r, k].axis('off')
     fig.savefig(path, dpi=120)
     plt.close(fig)
+
+
+def provenance():
+    """Metadane do porównań między przebiegami (benchmark): wersja kodu, maszyna, biblioteki, Slurm."""
+    commit = os.environ.get('PINNS_COMMIT')
+    if not commit and (ROOT / '.commit').exists():
+        commit = (ROOT / '.commit').read_text().strip()
+    if not commit:
+        try:
+            commit = subprocess.run(['git', '-C', str(ROOT), 'rev-parse', 'HEAD'], capture_output=True,
+                                    text=True, check=True).stdout.strip()
+        except Exception:
+            commit = None
+    import timm
+    return dict(commit=commit, host=platform.node(), python=platform.python_version(),
+                torch=torch.__version__, numpy=np.__version__, timm=timm.__version__,
+                slurm_job=os.environ.get('SLURM_JOB_ID'), slurm_array_task=os.environ.get('SLURM_ARRAY_TASK_ID'),
+                started=time.strftime('%Y-%m-%d %H:%M:%S'))
 
 
 def parse_args(argv=None):
@@ -208,7 +231,7 @@ def main(argv=None):
         kbt_schedule = lambda ep: k1 if ep > half else k0 * (k1 / k0) ** ((ep - 1) / half)  # noqa: E731
 
     config = dict(vars(a), **info, name=name, n_weights=n_w, param_names=names, device=str(device),
-                  threads=torch.get_num_threads())
+                  threads=torch.get_num_threads(), provenance=provenance())
     (out / 'config.json').write_text(json.dumps(config, indent=1))
     print(f'{name}: N={N}, {info["n_train"]} train / {info["n_test"]} test, encoder {a.encoder} '
           f'({n_w:,} wag), alpha={a.alpha}, device={device}, threads={torch.get_num_threads()}', flush=True)

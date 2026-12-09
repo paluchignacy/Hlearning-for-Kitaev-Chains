@@ -37,10 +37,10 @@ Z submodułu `Hlearning` kod jest importowany, nie kopiowany (`sys.path`), submo
 ```
 git clone --recursive git@github.com:paluchignacy/Hlearning-for-Kitaev-Chains.git ~/pinns
 module load apps/anaconda/2024-10
-conda create -y -p ~/envs/pinns python=3.11 numpy scipy matplotlib
-conda activate ~/envs/pinns
+python -m venv ~/envs/pinns            # bez --system-site-packages: numpy/scipy z pip, nie z anacondy (MKL)
+source ~/envs/pinns/bin/activate
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
-pip install timm
+pip install timm numpy scipy matplotlib
 ```
 `slurm/env.sh` aktywuje `$PINNS_ENV` (domyślnie `~/envs/pinns`) i przechodzi do `$PINNS_DIR` (domyślnie `~/pinns`).
 Konto `-A` w plikach `.sbatch` ustawić na własny grant.
@@ -72,6 +72,10 @@ Pojedynczy przebieg: `python train.py --data data/train/N2/dataset.npz --encoder
 - `--chunk`: pikseli na raz w dekoderze; domyślnie 4096 / 256 / 16 dla N = 2 / 3 / 4
 
 ## Uwagi
+
+- numpy z anacondy (MKL, Intel OpenMP) zaimportowane przed torch powoduje błędne wyniki wielowątkowego torcha
+  (dekoder N = 4: różnice do 0.4 nA albo „macierz osobliwa”). Dlatego venv ma własne numpy/scipy z pip,
+  a skrypty importują torch przed numpy.
 
 - α > 0 jest drogie: dekoder liczy 4096 diagonalizacji i rozwiązań równania master na mapę w każdym kroku.
   Dla N = 4 (wymiar 256) to wielokrotnie więcej niż dla N = 2; czas warto zmierzyć na kilku epokach przed pełną siatką.
